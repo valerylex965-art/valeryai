@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- The app is five modules in `src/components/apex/` (stage, voice/vision, file factory, brain router, vault); shared types, the vault store and server code live in `src/lib/`. Why: the owner asked for this split.
+- AI reasoning runs only in `src/lib/brain.server.ts` through the Lovable AI Gateway and returns one strict JSON reply (speech, mood, file, vehicle). Why: keeps models invisible to the screen and the key off the browser.
+- Vault settings persist in `localStorage` through `src/lib/apex-store.ts`; read them in effects or event handlers, never during server render. Why: avoids hydration mismatches.

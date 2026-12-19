@@ -285,14 +285,15 @@ export function useVoiceVision(options: {
         utterance.onboundary = () => {
           pulse = 1;
         };
-        utterance.onend = () => {
+        const finish = () => {
+          window.clearTimeout(guard);
           talking = false;
           resolve();
         };
-        utterance.onerror = () => {
-          talking = false;
-          resolve();
-        };
+        // Some devices never report the end of a sentence; move on rather than hang.
+        const guard = window.setTimeout(finish, 4000 + sentence.length * 130);
+        utterance.onend = finish;
+        utterance.onerror = finish;
         window.speechSynthesis.speak(utterance);
       });
     }
