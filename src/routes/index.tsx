@@ -75,8 +75,9 @@ function Index() {
 
   const activity: Activity = brain.phase !== "idle" ? brain.phase : voice.listening ? "listening" : "idle";
   const name = NAMES[vault.persona];
-  const lastReply = brain.lines.findLast((line) => line.role === "assistant")?.content;
-  const lastSaid = brain.lines.findLast((line) => line.role === "user")?.content;
+  const newestFirst = [...brain.lines].reverse();
+  const lastReply = newestFirst.find((line) => line.role === "assistant")?.content;
+  const lastSaid = newestFirst.find((line) => line.role === "user")?.content;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
