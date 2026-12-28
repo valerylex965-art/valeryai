@@ -39,7 +39,7 @@ const STARTERS = ["Make me a PDF report on my week", "Compose a calm music track
 function useBundledPhoto(persona: Persona) {
   const [found, setFound] = useState<Partial<Record<Persona, string>>>({});
   useEffect(() => {
-    const src = `/${persona}-face.png`;
+    const src = persona === "valery" ? "/valery-avatar.png" : "/lex-face.png";
     const probe = new Image();
     probe.onload = () => setFound((current) => ({ ...current, [persona]: src }));
     probe.src = src;
@@ -67,7 +67,7 @@ function Index() {
   sendRef.current = (text) => void brain.send(text);
 
   const bundledPhoto = useBundledPhoto(vault.persona);
-  const photo = vault.portraits[vault.persona] || bundledPhoto;
+  const photo = vault.portraits[vault.persona] || (vault.persona === "valery" ? "/valery-avatar.png" : bundledPhoto);
 
   useEffect(() => {
     document.documentElement.dataset["persona"] = vault.persona;
@@ -81,7 +81,7 @@ function Index() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!draft.trim() || brain.phase === "thinking") return;
+    if (!draft.trim()) return;
     void brain.send(draft);
     setDraft("");
   };
@@ -91,10 +91,10 @@ function Index() {
   const activeButton = "border-persona bg-persona/15 text-persona";
 
   return (
-    <main className="relative flex min-h-dvh flex-col overflow-hidden">
+    <main className="apex-shell relative flex min-h-dvh flex-col overflow-hidden">
       <div aria-hidden className="ambient pointer-events-none absolute inset-0" />
 
-      <header className="relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pt-4 sm:px-6">
+      <header className="apex-header relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pt-4 sm:px-6">
         <p className="hidden font-display text-[10px] tracking-[0.3em] text-muted-foreground sm:block">
           APEX SOVEREIGN OS
         </p>
@@ -110,7 +110,7 @@ function Index() {
                 brain.interrupt();
                 updateVault((v) => ({ ...v, persona }));
               }}
-              className={`rounded-full px-5 py-1.5 text-xs tracking-[0.25em] transition-all duration-300 ${
+              className={`min-h-11 rounded-full px-5 py-1.5 text-xs tracking-[0.25em] transition-all duration-300 ${
                 vault.persona === persona
                   ? "bg-persona text-primary-foreground shadow-[0_0_24px_-6px_var(--persona)]"
                   : "text-muted-foreground hover:text-foreground"
@@ -124,7 +124,7 @@ function Index() {
           type="button"
           onClick={() => setVaultOpen(true)}
           aria-label="Open system vault"
-          className="glass grid size-10 place-items-center justify-self-end rounded-full text-muted-foreground transition-colors hover:text-persona"
+          className="glass grid size-11 place-items-center justify-self-end rounded-full text-muted-foreground transition-colors hover:text-persona"
         >
           <Settings className="size-4.5" />
         </button>
@@ -139,6 +139,7 @@ function Index() {
           activity={activity}
           mood={brain.mood}
           mouth={voice.mouth}
+          listeningLevel={voice.listeningLevel}
           photo={photo}
         />
         <div className="flex w-full max-w-xs flex-col items-center gap-4 lg:w-72 lg:items-start">
@@ -149,7 +150,7 @@ function Index() {
         </div>
       </div>
 
-      <footer className="relative z-10 mx-auto w-full max-w-2xl space-y-3 px-4 pb-5">
+      <footer className="apex-footer relative z-10 mx-auto w-full max-w-2xl space-y-3 px-4 pb-5">
         <div aria-live="polite" className="min-h-14 space-y-1 text-center">
           {voice.interim ? (
             <p className="text-sm text-muted-foreground italic">{voice.interim}…</p>
@@ -169,8 +170,7 @@ function Index() {
               <button
                 key={starter}
                 type="button"
-                disabled={brain.phase === "thinking"}
-                onClick={() => void brain.send(starter)}
+                                onClick={() => void brain.send(starter)}
                 className="glass rounded-full px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
               >
                 {starter}
@@ -213,7 +213,7 @@ function Index() {
           ) : (
             <button
               type="submit"
-              disabled={!draft.trim() || brain.phase === "thinking"}
+              disabled={!draft.trim()}
               aria-label="Send message"
               className={`${roundButton} bg-persona text-primary-foreground hover:bg-persona/85`}
             >

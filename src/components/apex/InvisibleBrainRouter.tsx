@@ -1,9 +1,8 @@
-import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { getVault, logAudit } from "@/lib/apex-store";
-import { askBrain } from "@/lib/brain.functions";
+import { sentenceChunks, type BrainEvent } from "@/lib/brain-stream";
 import type { BrainReply, BrainResult, FileSpec, Mood } from "@/lib/brain-schema";
 
 import { createFile, KIND_LABELS, saveToDevice, type PreviewState } from "./AutoStorageAndMediaFactory";
@@ -50,7 +49,6 @@ async function sendVehicleCommand(vehicle: BrainReply["vehicle"]) {
  * vision is on) for reasoning, then routes the answer to voice, files and vehicles.
  */
 export function useBrainRouter(voice: VoiceVision) {
-  const ask = useServerFn(askBrain);
   const [lines, setLines] = useState<Line[]>([]);
   const [phase, setPhase] = useState<BrainPhase>("idle");
   const [mood, setMood] = useState<Mood>("neutral");
@@ -59,6 +57,8 @@ export function useBrainRouter(voice: VoiceVision) {
   const linesRef = useRef<Line[]>([]);
   const phaseRef = useRef<BrainPhase>("idle");
   const turn = useRef(0);
+  const request = useRef<AbortController | null>(null);
+  const speechMuted = useRef(false);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const previewUrl = useRef("");
@@ -80,6 +80,7 @@ export function useBrainRouter(voice: VoiceVision) {
 
   useEffect(
     () => () => {
+      request.current?.abort();
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     },
     [],
@@ -109,7 +110,11 @@ export function useBrainRouter(voice: VoiceVision) {
   const send = useCallback(
     async (raw: string) => {
       const text = raw.trim().slice(0, 4000);
-      if (!text || phaseRef.current === "thinking") return;
+      if (!text) return;
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      speechMuted.current = false;
       const id = ++turn.current;
       const speaker = voiceRef.current;
       const vault = getVault();
@@ -120,45 +125,83 @@ export function useBrainRouter(voice: VoiceVision) {
       commit(history);
       move("thinking");
 
-      let result: BrainResult;
+      let spokenLength = 0;
+      let speechQueue = Promise.resolve();
+      const queueText = (full: string, final = false) => {
+        const { chunks } = sentenceChunks(full.slice(spokenLength), final);
+        for (const chunk of chunks) {
+          const offset = full.indexOf(chunk, spokenLength);
+          spokenLength = offset + chunk.length;
+          speechQueue = speechQueue.then(async () => {
+            if (id !== turn.current || speechMuted.current) return;
+            move("speaking");
+            await speaker.speak(chunk);
+          });
+        }
+      };
+      let result: BrainResult = { ok: false, error: "The reply ended before it was complete. Please try again." };
       try {
-        result = await ask({
-          data: {
+        const response = await fetch("/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
             persona: vault.persona,
             language: vault.language,
             messages: history,
             image: speaker.cameraOn ? speaker.captureFrame() : null,
             vehicles: (["bmw", "mercedes", "vw"] as const).filter((brand) => vault.vehicles[brand].webhookUrl),
             consents: (["stitch", "ozow", "bank", "cipc"] as const).filter((key) => vault.consents[key].granted),
-          },
+          }),
         });
+        if (!response.ok || !response.body) throw new Error("Unable to connect");
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value, { stream: !done });
+          const frames = buffer.split("\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            if (!frame.trim() || id !== turn.current) continue;
+            const event: BrainEvent = JSON.parse(frame);
+            if (event.type === "text") {
+              commit([...history, { role: "assistant", content: event.text }]);
+              queueText(event.text);
+            } else result = event.result;
+          }
+          if (done) break;
+        }
       } catch {
+        if (id !== turn.current) return;
         result = { ok: false, error: "I could not reach my reasoning core. Please check your connection." };
       }
-
-      const spoken = (result.ok ? result.reply.reply : result.error).trim() || "Done.";
+      if (id !== turn.current) return;
       if (result.ok) {
         setMood(result.reply.mood);
-        commit([...history, { role: "assistant" as const, content: spoken.slice(0, 4000) }]);
+        commit([...history, { role: "assistant", content: result.reply.reply }]);
+        queueText(result.reply.reply, true);
         void makeFile(result.reply.file);
         void sendVehicleCommand(result.reply.vehicle);
       } else {
+        speechMuted.current = true;
+        speaker.stopSpeaking();
         setMood("neutral");
-        // Drop the unanswered question so the next turn starts clean.
-        commit(history.slice(0, -1));
-        toast.error(spoken);
+        commit(history);
+        toast.error(result.error);
       }
-
-      move("speaking");
-      await speaker.speak(spoken);
+      await speechQueue;
       if (id !== turn.current) return;
+      request.current = null;
       move("idle");
       voiceRef.current.resumeListening();
     },
-    [ask, makeFile],
+    [makeFile],
   );
 
   const interrupt = useCallback(() => {
+    speechMuted.current = true;
     voiceRef.current.stopSpeaking();
   }, []);
 

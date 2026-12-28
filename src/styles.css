@@ -159,3 +159,39 @@
 @media (prefers-reduced-motion: reduce) {
   .apex-motion { animation: none !important; }
 }
+
+/* Phone-safe shell; keep pinch zoom and selection available. */
+.apex-shell { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.apex-header { padding-top: max(1rem, env(safe-area-inset-top)); }
+.apex-footer { padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+button, select { touch-action: manipulation; }
+input, select { font-size: max(16px, 1em); }
+.living-portrait { --voice-level: 0; position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
+.portrait-frame { position: relative; width: 82%; aspect-ratio: 3 / 4; border-radius: 46% 46% 38% 38%; border: 1px solid color-mix(in oklab, var(--persona) 65%, transparent); padding: 5px; overflow: hidden; box-shadow: 0 0 40px -12px var(--persona); animation: apex-breathe 5s ease-in-out infinite; transform: translateZ(0); transition: filter 450ms, box-shadow 450ms; }
+.portrait-image { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; transition: transform 500ms ease; }
+.portrait-features { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.portrait-aura { position: absolute; inset: 8% -6%; border-radius: 50%; background: radial-gradient(ellipse, color-mix(in oklab, var(--persona) 25%, transparent), transparent 68%); animation: apex-aura 5s ease-in-out infinite; }
+.portrait-warmth { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 53%, color-mix(in oklab, var(--gold) 16%, transparent), transparent 60%); opacity: 0; transition: opacity 500ms; }
+.portrait-shimmer { position: absolute; inset: -50%; pointer-events: none; opacity: 0; background: conic-gradient(transparent 0deg 280deg, color-mix(in oklab, var(--gold) 35%, transparent), transparent 360deg); mix-blend-mode: screen; }
+.portrait-waveform { position: absolute; inset: 0; opacity: 0; transition: opacity 450ms; }
+.portrait-waveform i { position: absolute; left: 50%; top: 50%; width: 2px; height: calc(4px + var(--voice-level) * var(--weight) * 30px); background: var(--cyan); border-radius: 4px; transform: rotate(calc(var(--bar) * 7.5deg)) translateY(-180px); transform-origin: 0 0; }
+.living-portrait[data-activity="listening"] .portrait-aura { background: radial-gradient(ellipse, color-mix(in oklab, var(--cyan) 35%, transparent), transparent 68%); animation-duration: 1.8s; }
+.living-portrait[data-activity="listening"] .portrait-frame { box-shadow: 0 0 50px -10px var(--cyan); }
+.living-portrait[data-activity="listening"] .portrait-image { transform: perspective(600px) rotateX(-3deg) scale(1.025); }
+.living-portrait[data-activity="listening"] .portrait-waveform { opacity: .85; }
+.living-portrait[data-activity="thinking"] .portrait-shimmer { opacity: .55; animation: portrait-neural 3s linear infinite; }
+.living-portrait[data-mood="empathy"] .portrait-image { transform: rotate(1.4deg) scale(1.01); }
+.living-portrait[data-mood="empathy"] .portrait-warmth, .living-portrait[data-mood="confirm"] .portrait-warmth { opacity: 1; }
+.living-portrait[data-mood="confirm"] .portrait-image { animation: apex-nod 900ms ease-in-out; }
+.living-portrait[data-mood="focus"] .portrait-frame { filter: contrast(1.06); }
+.living-portrait[data-activity="speaking"] .portrait-frame { box-shadow: 0 0 calc(30px + var(--voice-level) * 35px) -10px var(--persona); }
+@keyframes portrait-neural { to { transform: rotate(360deg); } }
+@media (max-width: 480px) {
+  .portrait-waveform i { transform: rotate(calc(var(--bar) * 7.5deg)) translateY(-140px); }
+  .glass { backdrop-filter: blur(12px); }
+  main > div:nth-of-type(2) { gap: .5rem; padding-top: 1rem; padding-bottom: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .living-portrait *, .animate-pulse { animation: none !important; transition: none !important; }
+  .portrait-features { display: none; }
+}

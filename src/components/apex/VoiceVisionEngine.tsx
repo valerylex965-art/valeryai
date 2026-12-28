@@ -73,6 +73,7 @@ export interface VoiceVision {
   usingElevenLabs: boolean;
   /** 0..1 mouth opening, updated every frame while a voice plays. */
   mouth: RefObject<number>;
+  listeningLevel: RefObject<number>;
   toggleHandsFree: () => void;
   pauseListening: () => void;
   resumeListening: () => void;
@@ -102,6 +103,11 @@ export function useVoiceVision(options: {
   latest.current = options;
 
   const mouth = useRef(0);
+  const listeningLevel = useRef(0);
+  const micStream = useRef<MediaStream | null>(null);
+  const micContext = useRef<AudioContext | null>(null);
+  const micFrame = useRef(0);
+  const finishSpeech = useRef<(() => void) | null>(null);
   const recognition = useRef<Recognition | null>(null);
   const wantListening = useRef(false);
   const paused = useRef(false);
@@ -168,16 +174,45 @@ export function useVoiceVision(options: {
     setInterim("");
   }, []);
 
-  const toggleHandsFree = useCallback(() => {
+  const stopMeter = useCallback(() => {
+    cancelAnimationFrame(micFrame.current);
+    micStream.current?.getTracks().forEach((track) => track.stop());
+    micStream.current = null;
+    void micContext.current?.close();
+    micContext.current = null;
+    listeningLevel.current = 0;
+  }, []);
+
+  const toggleHandsFree = useCallback(async () => {
     if (!recognitionCtor()) {
       latest.current.onProblem("This browser cannot listen. Type your message, or open the app in Chrome.");
       return;
     }
     wantListening.current = !wantListening.current;
     setHandsFree(wantListening.current);
-    if (wantListening.current) startRecognition();
-    else stopRecognition();
-  }, [startRecognition, stopRecognition]);
+    if (wantListening.current) {
+      startRecognition();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!wantListening.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+        micStream.current = stream;
+        const context = new AudioContext();
+        micContext.current = context;
+        await context.resume();
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 256;
+        context.createMediaStreamSource(stream).connect(analyser);
+        const samples = new Uint8Array(analyser.fftSize);
+        const meter = () => {
+          analyser.getByteTimeDomainData(samples);
+          const rms = Math.sqrt(samples.reduce((sum, x) => sum + ((x - 128) / 128) ** 2, 0) / samples.length);
+          listeningLevel.current = paused.current ? 0 : Math.min(1, rms * 6);
+          micFrame.current = requestAnimationFrame(meter);
+        };
+        meter();
+      } catch { stopMeter(); }
+    } else { stopRecognition(); stopMeter(); }
+  }, [startRecognition, stopRecognition, stopMeter]);
 
   const pauseListening = useCallback(() => {
     paused.current = true;
@@ -198,6 +233,8 @@ export function useVoiceVision(options: {
 
   const stopSpeaking = useCallback(() => {
     speechToken.current += 1;
+    finishSpeech.current?.();
+    finishSpeech.current = null;
     cancelAnimationFrame(frame.current);
     mouth.current = 0;
     if (audio.current) {
@@ -219,7 +256,7 @@ export function useVoiceVision(options: {
     );
     if (!response.ok) throw new Error(`ElevenLabs voice failed (${response.status})`);
     const url = URL.createObjectURL(await response.blob());
-    if (token !== speechToken.current) return;
+    if (token !== speechToken.current) { URL.revokeObjectURL(url); return; }
 
     const element = new Audio(url);
     audio.current = element;
@@ -241,6 +278,7 @@ export function useVoiceVision(options: {
     };
 
     await new Promise<void>((resolve) => {
+      finishSpeech.current = resolve;
       element.onended = () => resolve();
       element.onerror = () => resolve();
       element.onpause = () => resolve();
@@ -286,12 +324,11 @@ export function useVoiceVision(options: {
           pulse = 1;
         };
         const finish = () => {
-          window.clearTimeout(guard);
           talking = false;
+          finishSpeech.current = null;
           resolve();
         };
-        // Some devices never report the end of a sentence; move on rather than hang.
-        const guard = window.setTimeout(finish, 4000 + sentence.length * 130);
+        finishSpeech.current = finish;
         utterance.onend = finish;
         utterance.onerror = finish;
         window.speechSynthesis.speak(utterance);
@@ -359,13 +396,15 @@ export function useVoiceVision(options: {
   useEffect(
     () => () => {
       wantListening.current = false;
+      stopMeter();
+      finishSpeech.current?.();
       recognition.current?.abort();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       cancelAnimationFrame(frame.current);
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       audio.current?.pause();
     },
-    [],
+    [stopMeter],
   );
 
   return {
@@ -375,6 +414,7 @@ export function useVoiceVision(options: {
     interim,
     usingElevenLabs: Boolean(options.elevenLabsKey),
     mouth,
+    listeningLevel,
     toggleHandsFree,
     pauseListening,
     resumeListening,

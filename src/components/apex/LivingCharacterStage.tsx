@@ -323,36 +323,70 @@ function IllustratedFace({
   );
 }
 
-function PhotoFace({ src, name, mouth }: { src: string; name: string; mouth: RefObject<number> }) {
-  const ring = useRef<HTMLDivElement>(null);
+function PhotoFace({ src, name, mouth, listeningLevel, activity, mood }: {
+  src: string; name: string; mouth: RefObject<number>; listeningLevel?: RefObject<number>;
+  activity: Activity; mood: Mood;
+}) {
+  const surface = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const blink = useBlink();
+  const latest = useRef({ activity, blink });
+  latest.current = { activity, blink };
   useEffect(() => {
     let raf = 0;
     let shown = 0;
+    let blinkAmount = 0;
     const tick = () => {
-      shown += ((mouth.current ?? 0) - shown) * 0.3;
-      if (ring.current) {
-        ring.current.style.transform = `scale(${1 + shown * 0.07})`;
-        ring.current.style.opacity = String(0.45 + shown * 0.55);
+      shown += ((mouth.current ?? 0) - shown) * 0.24;
+      blinkAmount += ((latest.current.blink ? 1 : 0) - blinkAmount) * 0.45;
+      const level = latest.current.activity === "listening" ? listeningLevel?.current ?? 0 : shown;
+      surface.current?.style.setProperty("--voice-level", String(level));
+      const img = image.current;
+      const layer = canvas.current;
+      const ctx = layer?.getContext("2d");
+      if (img?.complete && img.naturalWidth && layer && ctx) {
+        const w = layer.width, h = layer.height;
+        ctx.clearRect(0, 0, w, h);
+        // Localised overlays retain the owner's actual features rather than drawing a new face.
+        const patch = (x: number, y: number, width: number, height: number, scale: number) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse((x + width / 2) * w, (y + height / 2) * h, width * w / 2, height * h / 2, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(img, x * img.naturalWidth, y * img.naturalHeight, width * img.naturalWidth, height * img.naturalHeight,
+            x * w, (y + height * (1 - scale) / 2) * h, width * w, height * h * scale);
+          ctx.restore();
+        };
+        if (src === "/valery-avatar.png") {
+          if (blinkAmount > 0.02) {
+            ctx.fillStyle = "#865538";
+            for (const x of [0.324, 0.562]) {
+              ctx.beginPath(); ctx.ellipse(x * w, 0.378 * h, 0.062 * w, 0.015 * h * blinkAmount, 0, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+          if (shown > 0.02) patch(0.398, 0.514, 0.216, 0.062, 1 + shown * 0.28);
+        }
       }
       raf = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [mouth]);
+  }, [mouth, listeningLevel, src]);
 
   return (
-    <div className="relative grid size-full place-items-center">
-      <div ref={ring} className="absolute inset-[6%] rounded-full border-2 border-persona" />
-      <div
-        className="apex-motion size-[84%] overflow-hidden rounded-full"
-        style={{ animation: "apex-breathe 4.6s ease-in-out infinite" }}
-      >
-        <img
-          src={src}
-          alt={name}
-          className="apex-motion size-full scale-105 object-cover"
-          style={{ animation: "apex-sway 7.5s ease-in-out infinite" }}
-        />
+    <div ref={surface} className="living-portrait" data-activity={activity} data-mood={mood}>
+      <div className="portrait-aura apex-motion" aria-hidden />
+      <div className="portrait-waveform" aria-hidden>
+        {Array.from({ length: 48 }, (_, i) => <i key={i} style={{ "--bar": i, "--weight": 0.3 + Math.abs(Math.sin(i * 1.7)) * 0.7 } as CSSProperties} />)}
+      </div>
+      <div className="portrait-frame apex-motion">
+        <div className="portrait-image apex-motion">
+          <img ref={image} src={src} alt={name} width={768} height={1024} fetchPriority="high" className="size-full object-cover" />
+          <canvas ref={canvas} width={384} height={512} aria-hidden className="portrait-features" />
+          <div className="portrait-warmth" aria-hidden />
+        </div>
+        <div className="portrait-shimmer apex-motion" aria-hidden />
       </div>
     </div>
   );
@@ -378,12 +412,14 @@ export function LivingCharacterStage({
   mood,
   mouth,
   photo,
+  listeningLevel,
 }: {
   persona: Persona;
   activity: Activity;
   mood: Mood;
   mouth: RefObject<number>;
   photo: string | null;
+  listeningLevel?: RefObject<number>;
 }) {
   const name = persona === "valery" ? "Valery" : "Lex";
   const moodLabel = activity === "thinking" || activity === "listening" ? "" : MOOD_LABEL[mood];
@@ -407,7 +443,7 @@ export function LivingCharacterStage({
         />
         <div key={persona} className="animate-in fade-in zoom-in-95 relative size-full duration-500">
           {photo ? (
-            <PhotoFace src={photo} name={name} mouth={mouth} />
+            <PhotoFace src={photo} name={name} mouth={mouth} {...(listeningLevel ? { listeningLevel } : {})} activity={activity} mood={mood} />
           ) : (
             <IllustratedFace persona={persona} activity={activity} mood={mood} mouth={mouth} />
           )}
